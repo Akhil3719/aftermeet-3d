@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AfterMeet 3D Extension</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <header class="hdr">
+        <div>
+          <div class="brand">AfterMeet <span>STUDIO-3D</span></div>
+          <div id="platformBadge" class="sub">
+            Google Meet · Webex · Zoom · Teams · Jitsi
+          </div>
+        </div>
+        <button id="openBoardBtn" class="btn-ghost" type="button">
+          3D Board ↗
+        </button>
+      </header>
+
+      <section class="panel">
+        <label for="serverUrl">Backend URL &amp; Language</label>
+        <div class="row">
+          <input
+            id="serverUrl"
+            type="url"
+            value="http://localhost:3000"
+            placeholder="http://localhost:3000"
+          />
+          <select id="languageHint" aria-label="Language">
+            <option value="auto">IN-ALL · Auto</option>
+            <option value="hinglish">HI-EN · Hinglish</option>
+            <option value="marathish">MR-EN · Marathish</option>
+            <option value="telgish">TE-EN · Telgish</option>
+            <option value="tamilish">TA-EN · Tamilish</option>
+            <option value="kannadish">KN-EN · Kannadish</option>
+            <option value="benglish">BN-EN · Benglish</option>
+            <option value="gujlish">GU-EN · Gujlish</option>
+            <option value="manglish">ML-EN · Manglish</option>
+          </select>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="row-between">
+          <label for="transcriptBox">Live Captions / Tab Audio</label>
+          <div style="display:flex;gap:4px;">
+            <button id="grabCaptionsBtn" class="btn-outline" type="button">
+              Grab Captions
+            </button>
+            <button id="recordTabBtn" class="btn-outline" type="button">
+              Record Tab Audio
+            </button>
+          </div>
+        </div>
+        <input
+          id="meetingTitle"
+          type="text"
+          value="Live Meeting Sync"
+          placeholder="Meeting title"
+        />
+        <textarea
+          id="transcriptBox"
+          rows="5"
+          placeholder="On Webex, Meet, Zoom, or Teams: click 'Grab Captions' (or 'Record Tab Audio' to capture live audio directly)..."
+        ></textarea>
+        <div class="row-between">
+          <label class="checkbox-lbl">
+            <input id="demoModeChk" type="checkbox" checked />
+            Demo Safe Mode
+          </label>
+          <label class="checkbox-lbl">
+            <input id="liveSyncChk" type="checkbox" />
+            Live Sync (15s)
+          </label>
+          <button id="ingestTextBtn" class="btn-primary" type="button">
+            Extract &amp; Assign Roles
+          </button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <label for="mediaFile">Or Upload Meeting Recording (MP4/WebM/MP3/WAV)</label>
+        <input
+          id="mediaFile"
+          type="file"
+          accept="video/mp4,video/webm,video/quicktime,video/x-matroska,audio/mpeg,audio/mp3,audio/wav,audio/webm,audio/ogg,audio/mp4,audio/x-m4a"
+        />
+        <input
+          id="rolesHint"
+          type="text"
+          placeholder="Optional role hint: Priya=BE, Rohan=FE, Meera=QA"
+        />
+        <button id="uploadMediaBtn" class="btn-secondary" type="button">
+          Transcribe Whole Recording &amp; Assign Roles
+        </button>
+      </section>
+
+      <div id="statusBox" class="status hidden"></div>
+      <div id="resultsBox" class="results hidden"></div>
+    </div>
+    <script src="popup.js"></script>
+  </body>
+</html>

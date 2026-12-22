@@ -1,0 +1,488 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: aftermeet_users
+    // Document ID: {uid} (Firebase Auth UID)
+    // Fields:
+    //   - id: string (optional, must equal uid, immutable)
+    //   - email: string (required, valid email <= 254 chars, immutable)
+    //   - fullName: string (required, 1..100 chars)
+    //   - role: string (required, 'admin' | 'member' | 'viewer', immutable by self)
+    //   - createdAt: string (ISO-8601) or timestamp (required, immutable)
+    //
+    // Collection: aftermeet_ledgers
+    // Document ID: {slug} (workspace ledger slug, e.g. 'default')
+    // Fields:
+    //   - slug: string (optional, must equal {slug}, 1..64 chars, immutable)
+    //   - state_json: map (required, bounded LedgerState keys & collection sizes)
+    //   - updated_at: string (required, ISO-8601 timestamp <= 64 chars)
+    //
+    // Collection: aftermeet_tasks
+    // Document ID: {taskId} (e.g. '{slug}_{task.id}')
+    // Fields:
+    //   - id: string (required, 1..64 chars, immutable)
+    //   - ledger_slug: string (required, 1..64 chars, immutable)
+    //   - meeting_id: string (required, 1..64 chars, immutable)
+    //   - origin: string (required, 'promise' | 'request', immutable)
+    //   - text: string (required, 1..1000 chars)
+    //   - quote: string (required, 1..2000 chars)
+    //   - speaker: string | null (optional, 1..100 chars)
+    //   - owner: string | null (optional, 1..100 chars)
+    //   - requester: string | null (optional, 1..100 chars)
+    //   - state: string (required, TaskState enum)
+    //   - deadline_ist: string | null (optional, date/ISO string <= 64 chars)
+    //   - language: string | null (optional, 1..32 chars)
+    //   - slip_days: int (required, 0..3650)
+    //   - depends_on: list (required, <= 50 items)
+    //   - updated_at: string (required, ISO-8601 timestamp <= 64 chars)
+    //   - Plus optional Task metadata fields (accepted, original_deadline_ist,
+    //     proposed_deadline_ist, counter_waiting_on, waiting_on, meetings_unchanged,
+    //     dependency_edges, confidence, guardrails, date_trace, validator_logs,
+    //     state_history, stage_sent)
+    //
+    // Collection: aftermeet_decisions
+    // Document ID: {decisionId} (e.g. '{slug}_{decision.id}')
+    // Fields:
+    //   - id: string (required, 1..64 chars, immutable)
+    //   - ledger_slug: string (required, 1..64 chars, immutable)
+    //   - meeting_id: string (required, 1..64 chars, immutable)
+    //   - text: string (required, 1..1000 chars)
+    //   - quote: string (required, 1..2000 chars)
+    //   - speaker: string | null (optional, 1..100 chars)
+    //   - status: string (required, 'Active' | 'Reopened')
+    //   - confidence: number (required, 0..1)
+    //   - created_at: string (required, ISO-8601 timestamp <= 64 chars, immutable)
+    //
+    // Collection: aftermeet_clarifications
+    // Document ID: {clarId} (e.g. '{slug}_{clar.id}')
+    // Fields:
+    //   - id: string (required, 1..64 chars, immutable)
+    //   - ledger_slug: string (required, 1..64 chars, immutable)
+    //   - meeting_id: string (required, 1..64 chars, immutable)
+    //   - kind: string (required, ClarificationKind enum, immutable)
+    //   - reason: string (required, GuardrailCode / clarification reason enum, immutable)
+    //   - message: string (required, 1..1000 chars)
+    //   - task_id: string | null (optional, 1..64 chars)
+    //   - decision_id: string | null (optional, 1..64 chars)
+    //   - resolved: bool (required)
+    //   - resolution_note: string | null (optional, 0..1000 chars)
+    //   - Plus optional clarification suggestion/quote fields (quote, speaker,
+    //     suggested_owners, suggested_dates, suggested_fix_date_ist)
+    //
+    // Collection: aftermeet_meetings
+    // Document ID: {meetingId} (e.g. '{slug}_{meeting.id}')
+    // Fields:
+    //   - id: string (required, 1..64 chars, immutable)
+    //   - ledger_slug: string (required, 1..64 chars, immutable)
+    //   - title: string (required, 1..200 chars)
+    //   - date_ist: string (required, date/ISO string <= 64 chars)
+    //   - summary: string (required, 0..5000 chars)
+    //   - languages: list (optional, <= 20 items)
+    //   - demo_mode: bool (required)
+    //   - ingested_at: string (required, ISO-8601 timestamp <= 64 chars, immutable)
+    //   - transcript: string (optional, 0..100000 chars)
+    //
+    // Collection: aftermeet_contact_submissions
+    // Document ID: {subId}
+    // Fields:
+    //   - id: string (optional, must equal {subId}, immutable)
+    //   - name: string (required, 2..100 chars, immutable)
+    //   - email: string (required, valid email <= 254 chars, immutable)
+    //   - company: string (required, 0..120 chars, immutable)
+    //   - phone_whatsapp: string (required, 0..24 chars, immutable)
+    //   - message: string (required, 10..2000 chars, immutable)
+    //   - source_language: string (required, 1..32 chars, immutable)
+    //   - status: string (required, 'new' | 'reviewed' | 'replied')
+    //   - created_at: string (required, ISO-8601 timestamp <= 64 chars, immutable)
+    //
+    // Collection: aftermeet_whatsapp_reviews
+    // Document ID: {revId}
+    // Access: Signed-in member/admin read; server Admin SDK write only.
+    //
+    // Collection: aftermeet_audit_logs
+    // Document ID: {logId}
+    // Access: Admin read-only; server Admin SDK write only.
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Authoritative role resolution:
+    // Uses aftermeet_users/{uid}.role when the profile doc exists (supporting instant
+    // server-side revocation/demotion), falling back to signed Firebase Auth custom
+    // claims when no profile doc exists. Never reads request.resource.data.
+    function currentRole() {
+      return !isAuthenticated()
+        ? null
+        : (
+            exists(/databases/$(database)/documents/aftermeet_users/$(request.auth.uid))
+              ? get(/databases/$(database)/documents/aftermeet_users/$(request.auth.uid)).data.role
+              : (('role' in request.auth.token) ? request.auth.token.role : null)
+          );
+    }
+
+    function isAdmin() {
+      return currentRole() == 'admin';
+    }
+
+    function isMemberOrAdmin() {
+      return currentRole() in ['admin', 'member'];
+    }
+
+    function isWorkspaceReader() {
+      return currentRole() in ['admin', 'member', 'viewer'];
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isNullableString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+             data[field] == null ||
+             isValidString(data[field], minLen, maxLen);
+    }
+
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) || isValidString(data[field], minLen, maxLen);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+             email.size() <= 254 &&
+             email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidIsoString(dateStr) {
+      return dateStr is string &&
+             dateStr.size() >= 19 &&
+             dateStr.size() <= 64 &&
+             dateStr.matches("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})?$");
+    }
+
+    function isValidDateOrIsoString(dateStr) {
+      return dateStr is string &&
+             dateStr.size() >= 10 &&
+             dateStr.size() <= 64 &&
+             dateStr.matches("^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})?)?$");
+    }
+
+    function isValidList(listVal, maxSize) {
+      return listVal is list && listVal.size() <= maxSize;
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUser(uid, data) {
+      return hasRequiredFields(['email', 'fullName', 'role', 'createdAt']) &&
+             hasOnlyAllowedFields(['id', 'email', 'fullName', 'role', 'createdAt']) &&
+             (!('id' in data) || (isValidString(data.id, 1, 128) && data.id == uid)) &&
+             isValidEmail(data.email) &&
+             isValidString(data.fullName, 1, 100) &&
+             data.role in ['admin', 'member', 'viewer'] &&
+             (data.createdAt is timestamp || isValidIsoString(data.createdAt));
+    }
+
+    function isValidLedgerStateMap(state) {
+      return state is map &&
+             state.keys().hasAll([
+               'tasks', 'decisions', 'parkedIdeas', 'clarifications',
+               'meetings', 'people', 'events', 'counters', 'alerts'
+             ]) &&
+             state.keys().hasOnly([
+               'tasks', 'decisions', 'parkedIdeas', 'clarifications',
+               'meetings', 'people', 'events', 'counters', 'alerts'
+             ]) &&
+             isValidList(state.tasks, 1000) &&
+             isValidList(state.decisions, 1000) &&
+             isValidList(state.parkedIdeas, 1000) &&
+             isValidList(state.clarifications, 1000) &&
+             isValidList(state.meetings, 500) &&
+             isValidList(state.people, 500) &&
+             isValidList(state.events, 2000) &&
+             state.counters is map && state.counters.size() <= 32 &&
+             isValidList(state.alerts, 500);
+    }
+
+    function isValidLedger(slug, data) {
+      return hasRequiredFields(['state_json', 'updated_at']) &&
+             hasOnlyAllowedFields(['slug', 'state_json', 'updated_at']) &&
+             (!('slug' in data) || (isValidString(data.slug, 1, 64) && data.slug == slug)) &&
+             isValidLedgerStateMap(data.state_json) &&
+             isValidIsoString(data.updated_at);
+    }
+
+    function isValidTask(data) {
+      return hasRequiredFields([
+               'id', 'ledger_slug', 'meeting_id', 'origin', 'text',
+               'quote', 'state', 'slip_days', 'depends_on', 'updated_at'
+             ]) &&
+             hasOnlyAllowedFields([
+               'id', 'ledger_slug', 'meeting_id', 'origin', 'text', 'quote',
+               'speaker', 'owner', 'requester', 'state', 'deadline_ist',
+               'language', 'slip_days', 'depends_on', 'updated_at',
+               'accepted', 'original_deadline_ist', 'proposed_deadline_ist',
+               'counter_waiting_on', 'waiting_on', 'meetings_unchanged',
+               'dependency_edges', 'confidence', 'guardrails', 'date_trace',
+               'validator_logs', 'state_history', 'stage_sent'
+             ]) &&
+             isValidString(data.id, 1, 64) &&
+             isValidString(data.ledger_slug, 1, 64) &&
+             isValidString(data.meeting_id, 1, 64) &&
+             data.origin in ['promise', 'request'] &&
+             isValidString(data.text, 1, 1000) &&
+             isValidString(data.quote, 1, 2000) &&
+             isNullableString(data, 'speaker', 1, 100) &&
+             isNullableString(data, 'owner', 1, 100) &&
+             isNullableString(data, 'requester', 1, 100) &&
+             data.state in [
+               'PendingAccept', 'Promised', 'Countered',
+               'Blocked', 'DeclaredDone', 'Confirmed'
+             ] &&
+             (!('deadline_ist' in data) || data.deadline_ist == null || isValidDateOrIsoString(data.deadline_ist)) &&
+             isNullableString(data, 'language', 1, 32) &&
+             data.slip_days is int && data.slip_days >= 0 && data.slip_days <= 3650 &&
+             isValidList(data.depends_on, 50) &&
+             isValidIsoString(data.updated_at) &&
+             (!('accepted' in data) || data.accepted is bool) &&
+             (!('original_deadline_ist' in data) || data.original_deadline_ist == null || isValidDateOrIsoString(data.original_deadline_ist)) &&
+             (!('proposed_deadline_ist' in data) || data.proposed_deadline_ist == null || isValidDateOrIsoString(data.proposed_deadline_ist)) &&
+             isNullableString(data, 'counter_waiting_on', 1, 100) &&
+             (!('waiting_on' in data) || isValidList(data.waiting_on, 50)) &&
+             (!('meetings_unchanged' in data) || (data.meetings_unchanged is int && data.meetings_unchanged >= 0 && data.meetings_unchanged <= 1000)) &&
+             (!('dependency_edges' in data) || isValidList(data.dependency_edges, 50)) &&
+             (!('confidence' in data) || (data.confidence is number && data.confidence >= 0 && data.confidence <= 1)) &&
+             (!('guardrails' in data) || isValidList(data.guardrails, 20)) &&
+             isValidOptionalString(data, 'date_trace', 0, 500) &&
+             (!('validator_logs' in data) || isValidList(data.validator_logs, 100)) &&
+             (!('state_history' in data) || isValidList(data.state_history, 200)) &&
+             (!('stage_sent' in data) || isValidList(data.stage_sent, 10));
+    }
+
+    function isValidDecision(data) {
+      return hasRequiredFields([
+               'id', 'ledger_slug', 'meeting_id', 'text',
+               'quote', 'status', 'confidence', 'created_at'
+             ]) &&
+             hasOnlyAllowedFields([
+               'id', 'ledger_slug', 'meeting_id', 'text',
+               'quote', 'speaker', 'status', 'confidence', 'created_at'
+             ]) &&
+             isValidString(data.id, 1, 64) &&
+             isValidString(data.ledger_slug, 1, 64) &&
+             isValidString(data.meeting_id, 1, 64) &&
+             isValidString(data.text, 1, 1000) &&
+             isValidString(data.quote, 1, 2000) &&
+             isNullableString(data, 'speaker', 1, 100) &&
+             data.status in ['Active', 'Reopened'] &&
+             data.confidence is number && data.confidence >= 0 && data.confidence <= 1 &&
+             isValidIsoString(data.created_at);
+    }
+
+    function isValidClarification(data) {
+      return hasRequiredFields([
+               'id', 'ledger_slug', 'meeting_id',
+               'kind', 'reason', 'message', 'resolved'
+             ]) &&
+             hasOnlyAllowedFields([
+               'id', 'ledger_slug', 'meeting_id', 'kind', 'reason',
+               'message', 'task_id', 'decision_id', 'resolved',
+               'resolution_note', 'quote', 'speaker', 'suggested_owners',
+               'suggested_dates', 'suggested_fix_date_ist'
+             ]) &&
+             isValidString(data.id, 1, 64) &&
+             isValidString(data.ledger_slug, 1, 64) &&
+             isValidString(data.meeting_id, 1, 64) &&
+             data.kind in [
+               'owner', 'date', 'impossible_plan', 'decision_reversal',
+               'low_confidence', 'cycle', 'not_mine', 'counter_sooner'
+             ] &&
+             data.reason in [
+               'GUARD_VAGUE_OWNER', 'GUARD_MULTI_OWNER',
+               'GUARD_MISSING_OR_AMBIGUOUS_DATE', 'GUARD_LOW_CONFIDENCE',
+               'GUARD_IMPOSSIBLE_PLAN', 'GUARD_DEPENDENCY_CYCLE',
+               'GUARD_DECISION_REVERSAL', 'NOT_MINE', 'COUNTER_NEED_SOONER'
+             ] &&
+             isValidString(data.message, 1, 1000) &&
+             isNullableString(data, 'task_id', 1, 64) &&
+             isNullableString(data, 'decision_id', 1, 64) &&
+             data.resolved is bool &&
+             isNullableString(data, 'resolution_note', 0, 1000) &&
+             isValidOptionalString(data, 'quote', 0, 2000) &&
+             isNullableString(data, 'speaker', 1, 100) &&
+             (!('suggested_owners' in data) || isValidList(data.suggested_owners, 20)) &&
+             (!('suggested_dates' in data) || isValidList(data.suggested_dates, 20)) &&
+             (!('suggested_fix_date_ist' in data) || data.suggested_fix_date_ist == null || isValidDateOrIsoString(data.suggested_fix_date_ist));
+    }
+
+    function isValidMeeting(data) {
+      return hasRequiredFields([
+               'id', 'ledger_slug', 'title', 'date_ist',
+               'summary', 'demo_mode', 'ingested_at'
+             ]) &&
+             hasOnlyAllowedFields([
+               'id', 'ledger_slug', 'title', 'date_ist', 'summary',
+               'languages', 'demo_mode', 'ingested_at', 'transcript'
+             ]) &&
+             isValidString(data.id, 1, 64) &&
+             isValidString(data.ledger_slug, 1, 64) &&
+             isValidString(data.title, 1, 200) &&
+             isValidDateOrIsoString(data.date_ist) &&
+             isValidString(data.summary, 0, 5000) &&
+             (!('languages' in data) || isValidList(data.languages, 20)) &&
+             data.demo_mode is bool &&
+             isValidIsoString(data.ingested_at) &&
+             isValidOptionalString(data, 'transcript', 0, 100000);
+    }
+
+    function isValidContactSubmission(subId, data) {
+      return hasRequiredFields([
+               'name', 'email', 'company', 'phone_whatsapp',
+               'message', 'source_language', 'status', 'created_at'
+             ]) &&
+             hasOnlyAllowedFields([
+               'id', 'name', 'email', 'company', 'phone_whatsapp',
+               'message', 'source_language', 'status', 'created_at'
+             ]) &&
+             (!('id' in data) || (isValidString(data.id, 1, 128) && data.id == subId)) &&
+             isValidString(data.name, 2, 100) &&
+             isValidEmail(data.email) &&
+             isValidString(data.company, 0, 120) &&
+             isValidString(data.phone_whatsapp, 0, 24) &&
+             isValidString(data.message, 10, 2000) &&
+             isValidString(data.source_language, 1, 32) &&
+             data.status in ['new', 'reviewed', 'replied'] &&
+             isValidIsoString(data.created_at);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. User profiles (PII protected: self or admin read; strict self-update)
+    match /aftermeet_users/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+      allow create: if isAdmin() && isValidUser(uid, request.resource.data);
+      allow update: if isValidUser(uid, request.resource.data) && (
+        (
+          isOwner(uid) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fullName']) &&
+          request.resource.data.role == resource.data.role &&
+          request.resource.data.email == resource.data.email &&
+          request.resource.data.createdAt == resource.data.createdAt
+        ) ||
+        (
+          isAdmin() &&
+          areImmutableFieldsUnchanged(['id', 'email', 'createdAt'])
+        )
+      );
+      allow delete: if isAdmin();
+    }
+
+    // 2. Workspace ledger snapshots (viewer read-only, member/admin read/write, admin delete)
+    match /aftermeet_ledgers/{slug} {
+      allow read: if isWorkspaceReader();
+      allow create: if isMemberOrAdmin() && isValidLedger(slug, request.resource.data);
+      allow update: if isMemberOrAdmin() &&
+                       isValidLedger(slug, request.resource.data) &&
+                       areImmutableFieldsUnchanged(['slug']);
+      allow delete: if isAdmin();
+    }
+
+    // 3. Normalized workspace entities (member/admin read/create/update, admin delete)
+    match /aftermeet_tasks/{taskId} {
+      allow read: if isMemberOrAdmin();
+      allow create: if isMemberOrAdmin() && isValidTask(request.resource.data);
+      allow update: if isMemberOrAdmin() &&
+                       isValidTask(request.resource.data) &&
+                       areImmutableFieldsUnchanged(['id', 'ledger_slug', 'meeting_id', 'origin']);
+      allow delete: if isAdmin();
+    }
+
+    match /aftermeet_decisions/{decisionId} {
+      allow read: if isMemberOrAdmin();
+      allow create: if isMemberOrAdmin() && isValidDecision(request.resource.data);
+      allow update: if isMemberOrAdmin() &&
+                       isValidDecision(request.resource.data) &&
+                       areImmutableFieldsUnchanged(['id', 'ledger_slug', 'meeting_id', 'created_at']);
+      allow delete: if isAdmin();
+    }
+
+    match /aftermeet_clarifications/{clarId} {
+      allow read: if isMemberOrAdmin();
+      allow create: if isMemberOrAdmin() && isValidClarification(request.resource.data);
+      allow update: if isMemberOrAdmin() &&
+                       isValidClarification(request.resource.data) &&
+                       areImmutableFieldsUnchanged(['id', 'ledger_slug', 'meeting_id', 'kind', 'reason']);
+      allow delete: if isAdmin();
+    }
+
+    match /aftermeet_meetings/{meetingId} {
+      allow read: if isMemberOrAdmin();
+      allow create: if isMemberOrAdmin() && isValidMeeting(request.resource.data);
+      allow update: if isMemberOrAdmin() &&
+                       isValidMeeting(request.resource.data) &&
+                       areImmutableFieldsUnchanged(['id', 'ledger_slug', 'ingested_at']);
+      allow delete: if isAdmin();
+    }
+
+    // 4. Contact submissions (server Admin SDK create only; admin read/update/delete)
+    match /aftermeet_contact_submissions/{subId} {
+      allow read: if isAdmin();
+      allow create: if false;
+      allow update: if isAdmin() &&
+                       isValidContactSubmission(subId, request.resource.data) &&
+                       areImmutableFieldsUnchanged([
+                         'id', 'name', 'email', 'company',
+                         'phone_whatsapp', 'message', 'source_language', 'created_at'
+                       ]);
+      allow delete: if isAdmin();
+    }
+
+    // 5. WhatsApp review queue (member/admin read; server Admin SDK write only)
+    match /aftermeet_whatsapp_reviews/{revId} {
+      allow read: if isMemberOrAdmin();
+      allow write: if false;
+    }
+
+    // 6. Audit logs (admin read-only; server Admin SDK write only)
+    match /aftermeet_audit_logs/{logId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // 7. Default deny-all fallback
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

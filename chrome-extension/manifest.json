@@ -1,0 +1,61 @@
+{
+  "manifest_version": 3,
+  "name": "AfterMeet 3D — Live Meeting Promise & Role Extractor",
+  "version": "1.1.0",
+  "description": "Live caption capture, tab audio recording, transcription, and employee role assignment across Google Meet, Webex, Zoom, Teams, Jitsi, and Zoho Meeting.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage",
+    "tabCapture",
+    "tabs"
+  ],
+  "host_permissions": [
+    "http://localhost:3000/*",
+    "https://*.vercel.app/*",
+    "https://aftermeet-egzo.netlify.app/*",
+    "https://meet.google.com/*",
+    "https://*.webex.com/*",
+    "https://*.zoom.us/*",
+    "https://teams.microsoft.com/*",
+    "https://teams.live.com/*",
+    "https://meet.jit.si/*",
+    "https://meeting.zoho.com/*",
+    "https://meeting.zoho.in/*",
+    "https://app.slack.com/*",
+    "https://discord.com/*"
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "AfterMeet 3D Live Meeting Extractor",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://meet.google.com/*",
+        "https://*.webex.com/*",
+        "https://*.zoom.us/*",
+        "https://teams.microsoft.com/*",
+        "https://teams.live.com/*",
+        "https://meet.jit.si/*",
+        "https://meeting.zoho.com/*",
+        "https://meeting.zoho.in/*",
+        "https://app.slack.com/*",
+        "https://discord.com/*"
+      ],
+      "js": ["content.js"],
+      "all_frames": true,
+      "run_at": "document_idle"
+    }
+  ]
+}
